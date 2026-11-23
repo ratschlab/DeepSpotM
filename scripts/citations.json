@@ -1,5 +1,21 @@
 [
   {
+    "title": "Virtual spatial transcriptomics links kidney histopathology to disease-associated molecular programs",
+    "authors": "Kalin Nonchev, Yunsu Jang, Stellor Nlandu Khodo, Viktor Hendrik Koelzer, Gunnar Rätsch, and Matthias B. Moor",
+    "venue": "medRxiv",
+    "year": 2026,
+    "link": "https://doi.org/10.64898/2026.11.17.26368273",
+    "date": "2026-11-19"
+  },
+  {
+    "title": "SCOPE: Single-Cell Omics Prediction from Histology via RNA-Protein Prior Enhancement",
+    "authors": "Le-Yang Tao, Xuan Gong, Lu-Yuan Xie, A. Beniwal, Yu-Qi Tan, and Kun-Hsing Yu",
+    "venue": "arXiv",
+    "year": 2026,
+    "link": "https://doi.org/10.48550/arxiv.2611.24104",
+    "date": "2026-11-18"
+  },
+  {
     "title": "Probabilistic uncertainty in virtual spatial transcriptomics from histology is largely redundant with the predicted mean",
     "authors": "Thomas Batique, Kalin Nonchev, V. Koelzer, and G. Rätsch",
     "venue": "bioRxiv",
@@ -46,5 +62,13 @@
     "year": 2026,
     "link": "https://doi.org/10.48550/arXiv.2608.08366",
     "date": "2026-08-08"
+  },
+  {
+    "title": "DERMA-Agent: An Agentic Framework for Prognostic Discovery in Pan-Cancer Pathology",
+    "authors": "Gurumurthy Swaminathan",
+    "venue": "Research Square",
+    "year": 2026,
+    "link": "https://doi.org/10.21203/rs.3.rs-10428278/v1",
+    "date": "2026-07-22"
   }
 ]
