@@ -229,3 +229,35 @@ See also [CITATION.cff](CITATION.cff).
 ## Contact
 
 For questions, please get in touch with [Kalin Nonchev](https://bmi.inf.ethz.ch/people/person/kalin-nonchev).
+
+### Experimental neighborhood attention
+
+For fine-tuning with spatial context, load the center-tile model as usual, then
+call `model.enable_neighborhood()` **before constructing the optimizer**. For a
+new model use `use_neighborhood=True` with at least two cross-attention layers.
+This branch adds randomly initialized weights that need paired expression data
+for training. Predictions still refer to the center tile.
+
+Supply one mean-pooled backbone patch embedding per neighboring tile from the
+same slide (excluding the center), plus its relative (x, y) offset in tile
+units. Use the same preprocessing and physical scale for centers and neighbors.
+For a frozen encoder in evaluation mode, these embeddings can be cached.
+
+```python
+# Example with N valid neighbors per center, all tensors on the model device.
+batch, n_neighbors = neighbor_pixels.shape[:2]  # [B, N, C, H, W]
+patches = model.backbone.forward_patch_tokens(neighbor_pixels.flatten(0, 1))
+neighbors = patches.mean(dim=1).reshape(batch, n_neighbors, -1)
+expression, _, _ = model(
+    center_pixels,
+    neighbor_embeddings=neighbors,  # [B, N, backbone.patch_dim]
+    neighbor_offsets=relative_xy,   # [B, N, 2]
+    neighbor_mask=valid_neighbors,  # optional [B, N] bool, True means present
+)
+```
+
+Each updated gene query attends to neighboring tiles between decoder blocks
+one and two. A per-gene sigmoid gate scales the residual update. Omitting
+neighborhood inputs, or masking every neighbor of a center, uses the
+center-only path. The same keywords are accepted by `predict_genes` and
+`get_gene_attention_maps`; the latter still returns attention on center patches.
