@@ -64,9 +64,12 @@ class DeepSpotM(pl.LightningModule):
         # from_pretrained; defaults preserve training-time behaviour.
         backbone_pretrained: bool = True,
         bio_dims: dict = None,
+        use_neighborhood: bool = False,
         **kwargs,
     ):
         super().__init__()
+        if use_neighborhood and not use_cross_attention:
+            raise ValueError("Neighborhood attention requires the cross-attention decoder")
         self.save_hyperparameters(ignore=["kwargs"])
 
         # ------ Expression vocabulary ------
@@ -108,6 +111,7 @@ class DeepSpotM(pl.LightningModule):
                 router_hidden_dim=router_hidden_dim,
                 use_modality_encoding=use_modality_encoding,
                 bio_dims=bio_dims,
+                use_neighborhood=use_neighborhood,
             )
         else:
             self.gene_head = nn.Sequential(
@@ -367,7 +371,15 @@ class DeepSpotM(pl.LightningModule):
     # ------------------------------------------------------------------ #
     #  Forward                                                             #
     # ------------------------------------------------------------------ #
-    def forward(self, pixel_values, gene_indices=None):
+    def enable_neighborhood(self):
+        """Enable the experimental branch before creating a fine-tuning optimizer."""
+        if not self.hparams.use_cross_attention:
+            raise ValueError("Neighborhood attention requires the cross-attention decoder")
+        self.gene_decoder.enable_neighborhood()
+        self.hparams["use_neighborhood"] = True
+
+    def forward(self, pixel_values, gene_indices=None, *, neighbor_embeddings=None,
+                neighbor_offsets=None, neighbor_mask=None):
         """Predict expression from image tiles.
 
         ``gene_indices`` (optional 1-D LongTensor / list of ints) restricts the
@@ -380,8 +392,12 @@ class DeepSpotM(pl.LightningModule):
             need_weights = False
             expression, pooled, attn_weights = self.gene_decoder(
                 patch_tokens, need_weights=need_weights, gene_indices=gene_indices,
+                neighbor_embeddings=neighbor_embeddings, neighbor_offsets=neighbor_offsets,
+                neighbor_mask=neighbor_mask,
             )
         else:
+            if any(x is not None for x in (neighbor_embeddings, neighbor_offsets, neighbor_mask)):
+                raise ValueError("Neighborhood inputs require the cross-attention decoder")
             pooled = self.backbone(pixel_values)
             expression = self.gene_head(pooled)
             if gene_indices is not None:
@@ -404,7 +420,7 @@ class DeepSpotM(pl.LightningModule):
         return torch.tensor([self._gene_to_idx[g] for g in names], dtype=torch.long)
 
     @torch.no_grad()
-    def predict_genes(self, pixel_values, genes):
+    def predict_genes(self, pixel_values, genes, **neighborhood):
         """Predict expression for specific gene(s) only.
 
         Args:
@@ -416,13 +432,13 @@ class DeepSpotM(pl.LightningModule):
             ``genes``.
         """
         idx = self.genes_to_indices(genes).to(pixel_values.device)
-        expression, _, _ = self.forward(pixel_values, gene_indices=idx)
+        expression, _, _ = self.forward(pixel_values, gene_indices=idx, **neighborhood)
         return expression
 
     # ------------------------------------------------------------------ #
     #  Interpretability                                                    #
     # ------------------------------------------------------------------ #
-    def get_gene_attention_maps(self, pixel_values, gene_indices=None):
+    def get_gene_attention_maps(self, pixel_values, gene_indices=None, **neighborhood):
         """Return per-gene attention over spatial patches.
 
         Args:
@@ -441,7 +457,9 @@ class DeepSpotM(pl.LightningModule):
         try:
             with torch.inference_mode():
                 patch_tokens = self.backbone.forward_patch_tokens(pixel_values)
-                _, _, attn_weights_all = self.gene_decoder(patch_tokens, need_weights=True)
+                _, _, attn_weights_all = self.gene_decoder(
+                    patch_tokens, need_weights=True, **neighborhood,
+                )
         finally:
             if was_training:
                 self.train()
