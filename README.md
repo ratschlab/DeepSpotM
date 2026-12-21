@@ -203,6 +203,7 @@ gene-embedding sources, all MIT or Apache-2.0.
 9. Amos Muench, Jonathan Thielmann, Reduan Achtibat, Maximilian Dreyer, Philip Bischoff, Caroline Forsythe, Hamidreza Parand, Thomas Walter, David Horst, Sebastian Lapuschkin, Wojciech Samek, and Teresa G. Krieger "Concept-based explanation of gene expression prediction from H&E images." *arXiv* (2026). [DOI](https://doi.org/10.48550/arxiv.2608.16669)
 10. Xin Luo, Yi-Cheng Tao, Hao-Xuan Zeng, Su-Yuan Wang, Chen-Zi Ouyang, Meiqing Zhu, Kai Liu, Shui-Bing Chen, and Jie Liu "VOICE: A Vision-Omics Foundation Model Integrating Direct and Retrieval-Based Prediction of In-situ Single-Cell Gene Expression." *arXiv.org* (2026). [DOI](https://doi.org/10.48550/arXiv.2608.08366)
 11. Gurumurthy Swaminathan "DERMA-Agent: An Agentic Framework for Prognostic Discovery in Pan-Cancer Pathology." *Research Square* (2026). [DOI](https://doi.org/10.21203/rs.3.rs-10428278/v1)
+12. VANNA MARINA GIUSTI "Exploring the relationship between H&E-stained whole-slide images and genomic instability in ovarian cancer." *Padova Digital University Archive (Ateneo di Padova)* (2025). [DOI](https://openalex.org/W7250596899)
 <!-- CITATIONS:END -->
 
 *This list is automatically updated weekly via [GitHub Actions](.github/workflows/update-citations.yml) using the [Semantic Scholar](https://www.semanticscholar.org/), [OpenAlex](https://openalex.org/) and [OpenCitations](https://opencitations.net/) APIs.*
