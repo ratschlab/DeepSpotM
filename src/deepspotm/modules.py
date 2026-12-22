@@ -35,6 +35,36 @@ class StructureExpression:
 # -----------------------
 # Cross-Attention Gene Decoder
 # -----------------------
+class NeighborhoodAttention(nn.Module):
+    """Read pooled neighboring tiles using one query and scalar gate per gene."""
+
+    def __init__(self, dim, heads):
+        super().__init__()
+        self.position = nn.Linear(2, dim, bias=False)
+        self.attention = nn.MultiheadAttention(dim, heads, batch_first=True)
+        self.gate = nn.Linear(2 * dim, 1)
+
+    def forward(self, queries, neighbors, offsets, valid):
+        if offsets.shape != (*neighbors.shape[:2], 2):
+            raise ValueError("neighbor_offsets must have shape (batch, neighbors, 2)")
+        if valid is None:
+            valid = neighbors.new_ones(neighbors.shape[:2], dtype=torch.bool)
+        if valid.shape != neighbors.shape[:2] or valid.dtype != torch.bool:
+            raise ValueError("neighbor_mask must be boolean with shape (batch, neighbors)")
+        # Skip empty rows: a softmax over exclusively masked keys is undefined.
+        rows = valid.any(dim=1).nonzero(as_tuple=True)[0]
+        if rows.numel() == 0:
+            return queries
+        keep = valid[rows]
+        values = neighbors[rows].masked_fill(~keep[..., None], 0)
+        xy = offsets[rows].to(values).masked_fill(~keep[..., None], 0)
+        local = queries[rows]
+        context, _ = self.attention(local, values + self.position(xy), values,
+                                    key_padding_mask=~keep, need_weights=False)
+        gate = self.gate(torch.cat((local, context), dim=-1)).sigmoid()
+        return queries.index_copy(0, rows, local + gate * context)
+
+
 class CrossAttentionLayer(nn.Module):
     def __init__(self, embed_dim, num_heads, dropout=0.1):
         super().__init__()
@@ -477,7 +507,7 @@ class CrossAttentionGeneDecoder(nn.Module):
                  use_router: bool = False,
                  router_hidden_dim: int = None,
                  use_modality_encoding: bool = True,
-                 bio_dims: dict = None):
+                 bio_dims: dict = None, use_neighborhood: bool = False):
         """
         Args:
             init_gene_embeddings: one of:
@@ -518,6 +548,10 @@ class CrossAttentionGeneDecoder(nn.Module):
             CrossAttentionLayer(gene_embed_dim, num_heads, dropout)
             for _ in range(num_layers)
         ])
+
+        self.neighborhood = None
+        if use_neighborhood:
+            self.enable_neighborhood()
 
         # ── Multi-source branch ──────────────────────────────────────────
         # init_gene_embeddings as a list/tuple means "build the multi-source
@@ -710,8 +744,18 @@ class CrossAttentionGeneDecoder(nn.Module):
 
         self.use_router = use_router
 
+    def enable_neighborhood(self):
+        """Attach the trainable branch, including after loading a center-only model."""
+        if len(self.layers) < 2:
+            raise ValueError("Neighborhood attention requires at least two decoder layers")
+        if self.neighborhood is None:
+            self.neighborhood = NeighborhoodAttention(
+                self.patch_proj.out_features, self.layers[0].cross_attn.num_heads,
+            ).to(self.patch_proj.weight).train(self.training)
+
     def forward(self, patch_tokens, need_weights=False, gene_bio_embeddings=None,
-                gene_indices=None):
+                gene_indices=None, *, neighbor_embeddings=None, neighbor_offsets=None,
+                neighbor_mask=None):
         """
         Args:
             patch_tokens: (B, N_patches, patch_dim)
@@ -752,7 +796,24 @@ class CrossAttentionGeneDecoder(nn.Module):
                 gene_queries = self.gene_query_proj(gene_queries)
 
         attn_weights_all = []
-        for layer in self.layers:
+        if neighbor_embeddings is None and (neighbor_offsets is not None or neighbor_mask is not None):
+            raise ValueError("Neighborhood coordinates and mask require neighbor_embeddings")
+        if neighbor_embeddings is not None:
+            if self.neighborhood is None or neighbor_offsets is None:
+                raise ValueError("Enable neighborhood attention and provide neighbor_offsets")
+            if (neighbor_embeddings.ndim != 3 or neighbor_embeddings.shape[0] != B
+                    or neighbor_embeddings.shape[-1] != self.patch_proj.in_features):
+                raise ValueError("neighbor_embeddings must have shape (batch, neighbors, patch_dim)")
+            # Clear padding before the projection so padded NaNs cannot enter weight gradients.
+            if neighbor_mask is not None:
+                if neighbor_mask.shape != neighbor_embeddings.shape[:2] or neighbor_mask.dtype != torch.bool:
+                    raise ValueError("neighbor_mask must be boolean with shape (batch, neighbors)")
+                neighbor_embeddings = neighbor_embeddings.masked_fill(~neighbor_mask[..., None], 0)
+            neighbor_kv = self.patch_proj(neighbor_embeddings)
+
+        for index, layer in enumerate(self.layers):
+            if index == 1 and neighbor_embeddings is not None:
+                gene_queries = self.neighborhood(gene_queries, neighbor_kv, neighbor_offsets, neighbor_mask)
             gene_queries, attn_weights = layer(gene_queries, patch_kv, need_weights=need_weights)
             if need_weights and attn_weights is not None:
                 attn_weights_all.append(attn_weights)
